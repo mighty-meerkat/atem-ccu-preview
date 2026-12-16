@@ -1,0 +1,18 @@
+{
+  "name": "atem-ccu-preview",
+  "version": "1.0.0",
+  "main": "preview.js",
+  "scripts": {
+    "start": "node preview.js",
+    "test": "node --check preview.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "description": "Panasonic RCP preview button / iris lever press puts that camera on an ATEM M/E preview or aux output",
+  "dependencies": {
+    "atem-connection": "^3.9.0",
+    "express": "^5.2.1",
+    "ws": "^8.20.0"
+  }
+}

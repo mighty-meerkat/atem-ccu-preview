@@ -1,0 +1,48 @@
+{
+  "atemIP": "192.168.1.101",
+  "gpioChip": "gpiochip0",
+  "target": {
+    "type": "me",
+    "me": 0,
+    "aux": 0
+  },
+  "panels": [
+    {
+      "name": "Panel 1",
+      "gpio": 17,
+      "input": 1,
+      "enabled": true
+    },
+    {
+      "name": "Panel 2",
+      "gpio": 27,
+      "input": 2,
+      "enabled": true
+    },
+    {
+      "name": "Panel 3",
+      "gpio": 22,
+      "input": 3,
+      "enabled": true
+    },
+    {
+      "name": "Panel 4",
+      "gpio": 23,
+      "input": 4,
+      "enabled": true
+    },
+    {
+      "name": "Panel 5",
+      "gpio": 24,
+      "input": 5,
+      "enabled": true
+    },
+    {
+      "name": "Panel 6",
+      "gpio": 25,
+      "input": 6,
+      "enabled": true
+    }
+  ],
+  "logLines": 500
+}
