@@ -28,6 +28,9 @@ let lastAction = null               // text of the last press, for the web UI
 // GPIO pins that are safe to use as inputs on a Raspberry Pi 4
 // (no I2C, SPI, UART or boot-strap pins)
 const SAFE_GPIO = [4, 5, 6, 16, 17, 22, 23, 24, 25, 26, 27]
+// Physical 40-pin header position of each of those GPIOs
+const HEADER_PIN = { 4: 7, 5: 29, 6: 31, 16: 36, 17: 11, 22: 15, 23: 16, 24: 18, 25: 22, 26: 37, 27: 13 }
+const MAX_PANELS = SAFE_GPIO.length
 const LOG_SIZES = [200, 500, 1000, 2000]
 const DEFAULT_LOG_SIZE = 500
 const PRESS_LOCKOUT_MS = 300        // ignore repeat presses on the same panel within this time
@@ -295,7 +298,7 @@ input,button,select,.btn { background:#222; color:#fff; border:1px solid #444; p
 .ok { color:#0f0; }
 .bad { color:#f33; }
 .warn { color:#fc3; }
-.layout { display:grid; grid-template-columns:minmax(0, 1fr) 460px; gap:15px; align-items:start; }
+.layout { display:grid; grid-template-columns:minmax(0, 1fr) 540px; gap:15px; align-items:start; }
 .layout .box { margin-bottom:0; }
 .side { display:flex; flex-direction:column; gap:15px; }
 .logs-box { display:flex; flex-direction:column; height:calc(100vh - 140px); min-height:300px; box-sizing:border-box; }
@@ -311,6 +314,8 @@ td, th { padding:4px 3px; text-align:left; font-size:13px; }
 th { color:#999; font-weight:normal; }
 td input[type=text] { width:90px; }
 td select { max-width:150px; }
+.rm { padding:4px 7px; color:#aaa; }
+button:disabled { color:#666; cursor:default; }
 .dot { display:inline-block; width:12px; height:12px; border-radius:50%; background:#333; border:1px solid #555; }
 .dot.on { background:#0f0; box-shadow:0 0 6px #0f0; }
 .savebar { margin-top:10px; display:flex; gap:10px; align-items:center; }
@@ -358,9 +363,10 @@ IP:
 <div class="box">
 <h3>Panels</h3>
 <table>
-<tr><th></th><th>On</th><th>Name</th><th>GPIO</th><th>Switcher input</th><th></th></tr>
+<tr><th></th><th>On</th><th>Name</th><th>GPIO (header pin)</th><th>Switcher input</th><th></th><th></th></tr>
 <tbody id="panels"></tbody>
 </table>
+<div class="savebar"><button id="addPanel" onclick="addPanel()">+ Add panel</button><span id="pinCount" class="hint" style="margin:0"></span></div>
 <div class="savebar"><button onclick="saveConfig()">Save panels and target</button><span id="saved"></span></div>
 <p class="hint">The light shows a panel's contact is closed. Test sends that panel's camera as if pressed.</p>
 </div>
@@ -380,6 +386,9 @@ ${LOG_SIZES.map(n => `<option value="${n}">${n} lines</option>`).join("")}
 
 <script>
 const SAFE_GPIO = ${JSON.stringify(SAFE_GPIO)}
+const HEADER_PIN = ${JSON.stringify(HEADER_PIN)}
+const MAX_PANELS = ${MAX_PANELS}
+let listChanged = false   // panels added/removed but not saved yet
 let logLines = []
 let logLimit = 500
 let dirty = false
@@ -431,24 +440,68 @@ function renderConfig(s) {
     document.querySelectorAll('input[name=ttype]').forEach(r => r.checked = (r.value === s.config.target.type))
 
     // Panels
-    document.getElementById("panels").innerHTML = s.config.panels.map((p, i) =>
+    listChanged = false
+    renderPanels(s, s.config.panels)
+}
+
+function renderPanels(s, rows) {
+    document.getElementById("panels").innerHTML = rows.map((p, i) =>
         '<tr>' +
         '<td><span class="dot" id="dot' + i + '"></span></td>' +
         '<td><input type="checkbox" id="en' + i + '"' + (p.enabled ? " checked" : "") + ' onchange="markDirty()"></td>' +
         '<td><input type="text" id="nm' + i + '" value="' + esc(p.name) + '" oninput="markDirty()"></td>' +
-        '<td><select id="gp' + i + '" onchange="markDirty()">' + options(SAFE_GPIO, p.gpio, v => String(v)) + '</select></td>' +
+        '<td><select id="gp' + i + '" onchange="markDirty()">' + options(SAFE_GPIO, p.gpio, v => v + " (pin " + HEADER_PIN[v] + ")") + '</select></td>' +
         '<td><select id="in' + i + '" onchange="markDirty()">' + inputOptions(s, p.input) + '</select></td>' +
-        '<td><button onclick="test(' + i + ')">Test</button></td>' +
+        '<td><button onclick="test(' + i + ')"' + (listChanged ? ' disabled title="Save first"' : '') + '>Test</button></td>' +
+        '<td><button class="rm" onclick="removePanel(' + i + ')" title="Remove panel"' + (rows.length <= 1 ? " disabled" : "") + '>&#x2715;</button></td>' +
         '</tr>').join("")
+    const add = document.getElementById("addPanel")
+    add.disabled = rows.length >= MAX_PANELS
+    document.getElementById("pinCount").textContent = rows.length + " of " + MAX_PANELS + " free GPIO pins used"
+}
+
+// Current rows as edited in the page
+function readRows() {
+    const rows = []
+    for (let i = 0; document.getElementById("nm" + i); i++) {
+        rows.push({
+            name: document.getElementById("nm" + i).value,
+            enabled: document.getElementById("en" + i).checked,
+            gpio: parseInt(document.getElementById("gp" + i).value),
+            input: parseInt(document.getElementById("in" + i).value)
+        })
+    }
+    return rows
+}
+
+function addPanel() {
+    const rows = readRows()
+    if (rows.length >= MAX_PANELS) return
+    const used = rows.map(r => r.gpio)
+    const gpio = SAFE_GPIO.find(g => !used.includes(g))
+    const input = rows.length ? Math.max(...rows.map(r => r.input)) + 1 : 1
+    rows.push({ name: "Panel " + (rows.length + 1), enabled: true, gpio, input })
+    listChanged = true
+    renderPanels(state, rows)
+    markDirty()
+}
+
+function removePanel(i) {
+    const rows = readRows()
+    if (rows.length <= 1) return
+    rows.splice(i, 1)
+    listChanged = true
+    renderPanels(state, rows)
+    markDirty()
 }
 
 // Re-mark which inputs are available for the chosen target, keeping the selections
 function refreshInputs() {
     if (!state) return
-    state.config.panels.forEach((p, i) => {
+    for (let i = 0; document.getElementById("in" + i); i++) {
         const sel = document.getElementById("in" + i)
-        if (sel) { const v = parseInt(sel.value); sel.innerHTML = inputOptions(state, v) }
-    })
+        const v = parseInt(sel.value); sel.innerHTML = inputOptions(state, v)
+    }
 }
 
 function renderLive(s) {
@@ -460,7 +513,7 @@ function renderLive(s) {
         : "<span class='warn'>" + esc(s.gpioStatus) + "</span>"
     document.getElementById("last").textContent = s.lastAction || "-"
     document.getElementById("current").textContent = s.currentSource === null ? "-" : (s.currentSource + " - " + (s.currentName || ""))
-    s.config.panels.forEach((p, i) => {
+    if (!listChanged) s.config.panels.forEach((p, i) => {
         const d = document.getElementById("dot" + i)
         if (d) d.className = "dot" + (s.pressed[i] ? " on" : "")
     })
@@ -507,12 +560,7 @@ function saveLogSize(n) { post('/set-log-size', { logLines: n }) }
 function test(i) { post('/test/' + i, {}) }
 
 async function saveConfig() {
-    const panels = state.config.panels.map((p, i) => ({
-        name: document.getElementById("nm" + i).value,
-        enabled: document.getElementById("en" + i).checked,
-        gpio: parseInt(document.getElementById("gp" + i).value),
-        input: parseInt(document.getElementById("in" + i).value)
-    }))
+    const panels = readRows()
     const target = {
         type: currentTargetType(),
         me: parseInt(document.getElementById("tme").value),
@@ -567,7 +615,7 @@ app.post('/config', (req, res) => {
     const panels = b.panels
     const t = b.target
 
-    if (!Array.isArray(panels) || panels.length !== config.panels.length) return res.status(400).send("panel list")
+    if (!Array.isArray(panels) || panels.length < 1 || panels.length > MAX_PANELS) return res.status(400).send(`1 to ${MAX_PANELS} panels`)
     const clean = []
     for (const p of panels) {
         const name = String(p.name || "").trim().slice(0, 30)
@@ -584,6 +632,7 @@ app.post('/config', (req, res) => {
     if (!Number.isInteger(t.aux) || t.aux < 0 || t.aux > 23) return res.status(400).send("aux")
 
     const pinsChanged = config.panels.map(p => p.gpio).join(",") !== pins.join(",")
+    const countChange = clean.length - config.panels.length
     const oldTarget = targetLabel()
 
     config.panels = clean
@@ -591,6 +640,7 @@ app.post('/config', (req, res) => {
     configVersion++
     saveConfig()
 
+    if (countChange) log(`Panels: ${clean.length} (${countChange > 0 ? "+" : ""}${countChange})`)
     const newTarget = targetLabel()
     if (newTarget !== oldTarget) log(`Target: ${newTarget}`)
     log("Panels: " + clean.map(p => `${p.name}=GPIO${p.gpio}->${p.input}${p.enabled ? "" : " (off)"}`).join(", "))
